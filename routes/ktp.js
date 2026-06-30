@@ -7,6 +7,8 @@ const sharp = require("sharp");
 const path = require("path");
 const fs = require("fs");
 
+const faceOutputDir = path.join(__dirname, "..", "public", "faces");
+
 function parseKTPData(text) {
   const lines = text
     .toUpperCase()
@@ -158,6 +160,42 @@ function safeUnlink(filePath) {
   }
 }
 
+function ensureDirectory(dirPath) {
+  if (!fs.existsSync(dirPath)) {
+    fs.mkdirSync(dirPath, { recursive: true });
+  }
+}
+
+function createSafeFileName(prefix) {
+  return prefix + "-" + Date.now() + "-" + Math.round(Math.random() * 1e9) + ".jpeg";
+}
+
+async function cropKtpFace(imagePath, fileName) {
+  ensureDirectory(faceOutputDir);
+
+  const faceBox = {
+    left: 870,
+    top: 150,
+    width: 240,
+    height: 330,
+  };
+  const faceFileName = fileName + "-face.jpeg";
+  const facePath = path.join(faceOutputDir, faceFileName);
+
+  await sharp(imagePath)
+    .rotate()
+    .resize(1200, 755, { fit: "fill" })
+    .extract(faceBox)
+    .jpeg({ quality: 92 })
+    .toFile(facePath);
+
+  return {
+    faceDetected: true,
+    faceImage: "/faces/" + faceFileName,
+    faceBox,
+  };
+}
+
 router.post(
   "/",
   upload.single("image"),
@@ -165,6 +203,11 @@ router.post(
     let worker;
     let imagePath;
     let tempPath;
+    let faceData = {
+      faceDetected: false,
+      faceImage: "",
+      faceBox: null,
+    };
 
     try {
       if (!request.file) {
@@ -180,6 +223,7 @@ router.post(
 
       imagePath = request.file.path;
       tempPath = path.join("uploads", path.basename(imagePath) + ".jpeg");
+      faceData = await cropKtpFace(imagePath, path.basename(imagePath));
 
       await sharp(imagePath)
         .rotate()
@@ -196,7 +240,10 @@ router.post(
 
       console.log(rawTextExtracted);
 
-      response.json(parseKTPData(rawTextExtracted));
+      response.json({
+        ...parseKTPData(rawTextExtracted),
+        ...faceData,
+      });
     } catch (error) {
       console.error("Gagal membaca KTP:", error);
 
@@ -219,5 +266,37 @@ router.post(
     }
   }
 );
+
+router.post("/save-face", function (request, response) {
+  try {
+    const imageData = request.body.imageData;
+
+    if (!imageData || !imageData.startsWith("data:image/jpeg;base64,")) {
+      return response.status(400).json({
+        message: "Data gambar wajah manual tidak valid.",
+      });
+    }
+
+    ensureDirectory(faceOutputDir);
+
+    const base64Data = imageData.replace(/^data:image\/jpeg;base64,/, "");
+    const fileName = createSafeFileName("manual-face");
+    const filePath = path.join(faceOutputDir, fileName);
+
+    fs.writeFileSync(filePath, Buffer.from(base64Data, "base64"));
+
+    response.json({
+      message: "Hasil potong manual berhasil disimpan.",
+      manualFaceImage: "/faces/" + fileName,
+    });
+  } catch (error) {
+    console.error("Gagal menyimpan wajah manual:", error);
+
+    response.status(500).json({
+      message: "Gagal menyimpan hasil potong manual.",
+      error: error.message,
+    });
+  }
+});
 
 module.exports = router;

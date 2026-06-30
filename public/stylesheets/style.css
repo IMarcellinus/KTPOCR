@@ -97,6 +97,101 @@ button:disabled {
   font-size: 18px;
 }
 
+.face-preview {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 16px;
+  font-weight: 700;
+}
+
+.face-preview img {
+  width: 160px;
+  max-width: 100%;
+  border: 1px solid #d7e1dc;
+  border-radius: 6px;
+  background: #f8faf9;
+}
+
+.manual-crop {
+  display: grid;
+  gap: 16px;
+  margin-bottom: 18px;
+  padding: 18px;
+  border: 1px solid #d7e1dc;
+  border-radius: 6px;
+  background: #f8faf9;
+}
+
+.manual-crop[hidden] {
+  display: none;
+}
+
+.manual-crop h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.crop-stage {
+  position: relative;
+  width: 100%;
+  border: 1px solid #d7e1dc;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #ffffff;
+}
+
+.crop-stage img {
+  display: block;
+  width: 100%;
+}
+
+.crop-box {
+  position: absolute;
+  border: 2px solid #0f7b63;
+  background: rgba(15, 123, 99, 0.14);
+  box-shadow: 0 0 0 999px rgba(16, 24, 32, 0.35);
+  pointer-events: none;
+}
+
+.crop-controls {
+  display: grid;
+  gap: 12px;
+}
+
+.crop-controls label {
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+input[type="range"] {
+  width: 100%;
+}
+
+.manual-face {
+  display: grid;
+  gap: 10px;
+  font-weight: 700;
+}
+
+.manual-face[hidden] {
+  display: none;
+}
+
+.manual-face img {
+  width: 160px;
+  max-width: 100%;
+  border: 1px solid #d7e1dc;
+  border-radius: 6px;
+  background: #ffffff;
+}
+
+.manual-note {
+  color: #5c6870;
+  font-size: 13px;
+}
+
 pre {
   min-height: 120px;
   max-height: 360px;

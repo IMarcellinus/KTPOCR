@@ -28,6 +28,46 @@
 
       <section class="result-panel" aria-live="polite">
         <h2>Hasil OCR</h2>
+        <div class="face-preview" id="facePreview" hidden>
+          <span>Foto wajah KTP</span>
+          <img id="faceImage" alt="Foto wajah dari KTP">
+        </div>
+
+        <div class="manual-crop" id="manualCrop" hidden>
+          <h3>Potong manual wajah</h3>
+          <div class="crop-stage">
+            <img id="ktpPreview" alt="Preview KTP">
+            <div class="crop-box" id="cropBox"></div>
+          </div>
+
+          <div class="crop-controls">
+            <label>
+              <span>X</span>
+              <input id="cropX" type="range" min="0" max="1200" value="870">
+            </label>
+            <label>
+              <span>Y</span>
+              <input id="cropY" type="range" min="0" max="755" value="150">
+            </label>
+            <label>
+              <span>Lebar</span>
+              <input id="cropWidth" type="range" min="80" max="500" value="240">
+            </label>
+            <label>
+              <span>Tinggi</span>
+              <input id="cropHeight" type="range" min="100" max="600" value="330">
+            </label>
+          </div>
+
+          <button id="applyCrop" type="button">Potong Manual</button>
+
+          <div class="manual-face" id="manualFace" hidden>
+            <span>Hasil potong manual</span>
+            <img id="manualFaceImage" alt="Hasil potong manual">
+            <button id="saveManualFace" type="button">Simpan ke Public/Faces</button>
+          </div>
+        </div>
+
         <pre id="result">Belum ada data.</pre>
       </section>
     </section>
@@ -37,12 +77,165 @@
     const form = document.querySelector(".upload-form");
     const result = document.querySelector("#result");
     const submitButton = form.querySelector("button");
+    const facePreview = document.querySelector("#facePreview");
+    const faceImage = document.querySelector("#faceImage");
+    const imageInput = document.querySelector("#image");
+    const manualCrop = document.querySelector("#manualCrop");
+    const ktpPreview = document.querySelector("#ktpPreview");
+    const cropBox = document.querySelector("#cropBox");
+    const cropX = document.querySelector("#cropX");
+    const cropY = document.querySelector("#cropY");
+    const cropWidth = document.querySelector("#cropWidth");
+    const cropHeight = document.querySelector("#cropHeight");
+    const applyCrop = document.querySelector("#applyCrop");
+    const manualFace = document.querySelector("#manualFace");
+    const manualFaceImage = document.querySelector("#manualFaceImage");
+    const saveManualFace = document.querySelector("#saveManualFace");
+
+    let ktpObjectUrl = "";
+    let manualFaceDataUrl = "";
+    const baseSize = {
+      width: 1200,
+      height: 755,
+    };
+
+    function resetManualCrop() {
+      manualCrop.hidden = true;
+      manualFace.hidden = true;
+      manualFaceImage.removeAttribute("src");
+      manualFaceDataUrl = "";
+
+      if (ktpObjectUrl) {
+        URL.revokeObjectURL(ktpObjectUrl);
+        ktpObjectUrl = "";
+      }
+    }
+
+    function getCropState() {
+      const width = Number(cropWidth.value);
+      const height = Number(cropHeight.value);
+      const x = Math.min(Number(cropX.value), baseSize.width - width);
+      const y = Math.min(Number(cropY.value), baseSize.height - height);
+
+      cropX.value = x;
+      cropY.value = y;
+
+      return { x, y, width, height };
+    }
+
+    function updateCropBox() {
+      const crop = getCropState();
+      const previewRect = ktpPreview.getBoundingClientRect();
+      const scaleX = previewRect.width / baseSize.width;
+      const scaleY = previewRect.height / baseSize.height;
+
+      cropBox.style.left = `${crop.x * scaleX}px`;
+      cropBox.style.top = `${crop.y * scaleY}px`;
+      cropBox.style.width = `${crop.width * scaleX}px`;
+      cropBox.style.height = `${crop.height * scaleY}px`;
+    }
+
+    function showManualCrop(faceBox) {
+      const file = imageInput.files[0];
+
+      if (!file) {
+        return;
+      }
+
+      resetManualCrop();
+      ktpObjectUrl = URL.createObjectURL(file);
+      ktpPreview.src = ktpObjectUrl;
+
+      cropX.value = faceBox?.left || 870;
+      cropY.value = faceBox?.top || 150;
+      cropWidth.value = faceBox?.width || 240;
+      cropHeight.value = faceBox?.height || 330;
+
+      manualCrop.hidden = false;
+      ktpPreview.onload = updateCropBox;
+    }
+
+    function cropManualFace() {
+      const crop = getCropState();
+      const canvas = document.createElement("canvas");
+      const context = canvas.getContext("2d");
+      const scaleX = ktpPreview.naturalWidth / baseSize.width;
+      const scaleY = ktpPreview.naturalHeight / baseSize.height;
+
+      canvas.width = 320;
+      canvas.height = 420;
+      context.drawImage(
+        ktpPreview,
+        crop.x * scaleX,
+        crop.y * scaleY,
+        crop.width * scaleX,
+        crop.height * scaleY,
+        0,
+        0,
+        canvas.width,
+        canvas.height
+      );
+
+      manualFaceDataUrl = canvas.toDataURL("image/jpeg", 0.92);
+      manualFaceImage.src = manualFaceDataUrl;
+      manualFace.hidden = false;
+    }
+
+    async function saveManualFaceImage() {
+      if (!manualFaceDataUrl) {
+        result.textContent = JSON.stringify({
+          error: "Potong wajah manual dulu sebelum menyimpan.",
+        }, null, 2);
+        return;
+      }
+
+      saveManualFace.disabled = true;
+      saveManualFace.textContent = "Menyimpan...";
+
+      try {
+        const response = await fetch("/read-ktp/save-face", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            imageData: manualFaceDataUrl,
+          }),
+        });
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(data.message || "Gagal menyimpan hasil crop manual.");
+        }
+
+        result.textContent = JSON.stringify(data, null, 2);
+        manualFaceImage.src = data.manualFaceImage;
+      } catch (error) {
+        result.textContent = JSON.stringify({
+          error: error.message,
+        }, null, 2);
+      } finally {
+        saveManualFace.disabled = false;
+        saveManualFace.textContent = "Simpan ke Public/Faces";
+      }
+    }
+
+    [cropX, cropY, cropWidth, cropHeight].forEach(function (input) {
+      input.addEventListener("input", updateCropBox);
+    });
+
+    window.addEventListener("resize", updateCropBox);
+    applyCrop.addEventListener("click", cropManualFace);
+    saveManualFace.addEventListener("click", saveManualFaceImage);
 
     form.addEventListener("submit", async function (event) {
       event.preventDefault();
 
       const formData = new FormData(form);
       result.textContent = "Membaca gambar KTP...";
+      facePreview.hidden = true;
+      resetManualCrop();
+      faceImage.removeAttribute("src");
       submitButton.disabled = true;
       submitButton.textContent = "Memproses...";
 
@@ -59,6 +252,12 @@
         }
 
         result.textContent = JSON.stringify(data, null, 2);
+
+        if (data.faceImage) {
+          faceImage.src = data.faceImage;
+          facePreview.hidden = false;
+          showManualCrop(data.faceBox);
+        }
       } catch (error) {
         result.textContent = JSON.stringify({
           error: error.message,

@@ -19,7 +19,7 @@ OCR application to extract information from Indonesian ID Card (KTP) using Tesse
 1. Clone the repository:
 
 ```bash
-git clone https://github.com/ganeshaampuh/ocr-ktp.git
+git clone https://github.com/IMarcellinus/KTPOCR
 ```
 
 2. Install dependencies:

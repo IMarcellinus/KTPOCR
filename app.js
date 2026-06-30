@@ -17,4 +17,17 @@ app.use(express.static(path.join(__dirname, 'public')));
 app.use('/', indexRouter);
 app.use('/read-ktp', ktpRouter);
 
+app.use(function (err, req, res, next) {
+  console.error(err);
+
+  if (res.headersSent) {
+    return next(err);
+  }
+
+  res.status(err.status || 500).json({
+    message: 'Terjadi error di server.',
+    error: err.message,
+  });
+});
+
 module.exports = app;

@@ -6,112 +6,216 @@ const upload = multer({ dest: "uploads/" });
 const sharp = require("sharp");
 const path = require("path");
 const fs = require("fs");
-const gm = require("gm");
 
 function parseKTPData(text) {
-  const ktpData = {};
+  const lines = text
+    .toUpperCase()
+    .split(/\r?\n/)
+    .map(cleanText)
+    .filter(Boolean);
+  const normalizedText = lines.join("\n");
 
-  // Regex patterns for each field
-  const patterns = {
-    provinsi: /PROVINSI\s+([A-Z\s]+)/,
-    kabupaten: /KABUPATEN\s+([A-Z\s]+)/,
-    ktpNumber: /\b\d{16}\b/,
-    name: /\b[A-Z\s]+\b/,
-    birthPlace: /\b[A-Z\s]+\b/,
-    birthDate: /\b\d{2}[- ]\d{2}[- ]\d{4}\b/,
-    gender: /\b(LAKI(?:-LAKI)?|PRIA|PEREMPUAN|WANITA)\b/,
-    bloodType: /GolDarah\s([A|B|AB|O])/,
-    address: /JL\s+([A-Z0-9\s]+)/,
-    rtrw: /\b(\d{3})\/(\d{3})\b/,
-    village: /\bCIBENTANG|CIBENTANG\b/, // Adjust as needed for known village names
-    district: /\bCISEENG\b/, // Adjust as needed for known district names
-    religion: /\bISLAM|KRISTEN|KATOLIK|HINDU|BUDDHA\b/,
-    maritalStatus: /\bBELUM KAWIN|KAWIN|CERAI\b/,
-    occupation: /\bWIRASWASTA|PEGAWAI\b/, // Add common occupations
-    nationality: /\bWNI|WNA\b/,
-    issueDate: /\b\d{2}-\d{2}-\d{4}\b/,
-  };
-
-  // Extract fields using regex patterns
-  ktpData.provinsi = text.split("\n")[0]?.trim();
-  ktpData.kabupaten = text.split("\n")[1]?.trim();
-  ktpData.ktpNumber = (text.match(patterns.ktpNumber) || [])[0];
-  ktpData.name = text.split("\n")[3]?.trim();
-  const birthPlace = text.split("\n")[4]?.trim().match(patterns.birthPlace);
-  const birthDate = text.split("\n")[4]?.trim().match(patterns.birthDate);
-  ktpData.birthPlace = birthPlace ? birthPlace[0] : "";
-  ktpData.birthDate = birthDate ? birthDate[0].replace(/ /g, "-") : "";
-  ktpData.gender = (text.match(patterns.gender) || [])[0];
-  ktpData.bloodType = (text.match(patterns.bloodType) || [])[1];
-  ktpData.address = text.split("\n")[6]?.trim();
-  const rtrwMatch = text.match(patterns.rtrw);
-  if (rtrwMatch) {
-    ktpData.rt = rtrwMatch[1];
-    ktpData.rw = rtrwMatch[2];
+  function cleanText(value) {
+    return value
+      .replace(/[|]/g, "I")
+      .replace(/\s+/g, " ")
+      .replace(/\s+([:,.\/-])/g, "$1")
+      .replace(/([:,.\/-])\s+/g, "$1 ")
+      .replace(/\s+\.$/, "")
+      .replace(/\.$/, "")
+      .trim();
   }
-  ktpData.village = (text.match(patterns.village) || [])[0];
-  ktpData.district = (text.match(patterns.district) || [])[0];
-  ktpData.religion = (text.match(patterns.religion) || [])[0];
-  ktpData.maritalStatus = (text.match(patterns.maritalStatus) || [])[0];
-  ktpData.occupation = (text.match(patterns.occupation) || [])[0];
-  ktpData.nationality = (text.match(patterns.nationality) || [])[0];
-  ktpData.issueDate = (text.match(patterns.issueDate) || [])[0];
 
-  return ktpData;
+  function getLineValue(labelRegex) {
+    const line = lines.find(function (item) {
+      return labelRegex.test(item);
+    });
+
+    if (!line) {
+      return "";
+    }
+
+    return cleanText(line.replace(labelRegex, "").replace(/^[:.\-\s]+/, ""));
+  }
+
+  function getMatch(regex, fallbackIndex) {
+    const match = normalizedText.match(regex);
+    return match ? cleanText(match[fallbackIndex || 1]) : "";
+  }
+
+  function valueAfterColon(line) {
+    if (!line) {
+      return "";
+    }
+
+    const parts = line.split(":");
+    return cleanText(parts.length > 1 ? parts.slice(1).join(":") : line);
+  }
+
+  function findLine(regex) {
+    return lines.find(function (line) {
+      return regex.test(line);
+    }) || "";
+  }
+
+  function findValueLine(regex) {
+    return valueAfterColon(findLine(regex));
+  }
+
+  function extractKtpNumber() {
+    const match = normalizedText.match(/\b((?:\d\s*){16})\b/);
+    return match ? match[1].replace(/\D/g, "") : "";
+  }
+
+  function isDate(value) {
+    return /\d{2}[- ]\d{2}[- ]\d{4}/.test(value);
+  }
+
+  function isRtRw(value) {
+    return /\b\d{3}\s*\/\s*\d{3}\b/.test(value);
+  }
+
+  function normalizeVillage(value) {
+    const corrections = {
+      PESGSADUNGAN: "PEGADUNGAN",
+      PESGADUNGAN: "PEGADUNGAN",
+    };
+
+    return corrections[value] || value;
+  }
+
+  function normalizeReligion(value) {
+    const corrections = {
+      KATHOLIK: "KATOLIK",
+    };
+
+    return corrections[value] || value;
+  }
+
+  const ktpIndex = lines.findIndex(function (line) {
+    return /\b(?:\d\s*){16}\b/.test(line);
+  });
+  const valueLines = (ktpIndex >= 0 ? lines.slice(ktpIndex + 1) : lines)
+    .map(valueAfterColon)
+    .filter(Boolean);
+  const nameFallback = valueLines.find(function (line) {
+    return /^[A-Z ]+$/.test(line) && !/^(PROVINSI|JAKARTA|KABUPATEN|KOTA)\b/.test(line);
+  }) || "";
+
+  const birthInfo = getLineValue(/^(TEMPAT\/?TGL LAHIR|TEMPAT TGL LAHIR|TEMPAT LAHIR)/)
+    || findValueLine(/LAHIR/)
+    || valueLines.find(isDate)
+    || "";
+  const birthMatch = birthInfo.match(/^(.+?)[,.\s]+(\d{2}[- ]\d{2}[- ]\d{4})$/);
+  const rtRwMatch = normalizedText.match(/\b(\d{3})\s*\/\s*(\d{3})\b/);
+  const rtRwIndex = valueLines.findIndex(isRtRw);
+  const bloodTypeMatch = normalizedText.match(/GOL\.?\s*DARAH\s*[:.]?\s*(AB|A|B|O)\b/);
+  const hasBloodTypeLabel = /GOL\.?\s*DARAH/i.test(normalizedText);
+  const addressStartIndex = valueLines.findIndex(function (line, index) {
+    return index > 0 && index < rtRwIndex && !isDate(line) && !/\b(LAKI[- ]?LAKI|PRIA|PEREMPUAN|WANITA)\b/.test(line);
+  });
+  const address = addressStartIndex >= 0 && rtRwIndex > addressStartIndex
+    ? valueLines.slice(addressStartIndex, rtRwIndex).join(" ")
+    : "";
+  const issueDate = findValueLine(/(BERLAKU|HINGGA|INGGA)/);
+
+  return {
+    provinsi: getMatch(/PROVINSI\s+([A-Z ]+)/),
+    kabupaten: lines.find(function (line) {
+      return /^(KABUPATEN|KOTA|JAKARTA|BOGOR|DEPOK|TANGERANG|BEKASI)/.test(line);
+    }) || "",
+    ktpNumber: extractKtpNumber(),
+    name: getLineValue(/^NAMA\b/) || nameFallback,
+    birthPlace: birthMatch ? cleanText(birthMatch[1]) : birthInfo.replace(/\d{2}[- ]\d{2}[- ]\d{4}/, "").replace(/,$/, "").trim(),
+    birthDate: birthMatch ? birthMatch[2].replace(/ /g, "-") : getMatch(/\b(\d{2}[- ]\d{2}[- ]\d{4})\b/).replace(/ /g, "-"),
+    gender: getMatch(/\b(LAKI[- ]?LAKI|PRIA|PEREMPUAN|WANITA)\b/),
+    bloodType: bloodTypeMatch ? bloodTypeMatch[1] : hasBloodTypeLabel ? "-" : "",
+    address: getLineValue(/^ALAMAT\b/) || findValueLine(/:\s*(JL\.?|JLN\.?|JALAN)\b/) || address,
+    rt: rtRwMatch ? rtRwMatch[1] : "",
+    rw: rtRwMatch ? rtRwMatch[2] : "",
+    village: normalizeVillage(getLineValue(/^(KEL\/?DESA|DESA|KELURAHAN)\b/) || findValueLine(/(DESA|ESA|KEL)/) || valueLines[rtRwIndex + 1] || ""),
+    district: getLineValue(/^KECAMATAN\b/) || findValueLine(/(KECAMATAN|CAMATAN|MATAN)/) || valueLines[rtRwIndex + 2] || "",
+    religion: normalizeReligion(getLineValue(/^AGAMA\b/) || getMatch(/\b(ISLAM|KRISTEN|KATOLIK|KATHOLIK|HINDU|BUDDHA|KONGHUCU)\b/) || valueLines[rtRwIndex + 3] || ""),
+    maritalStatus: getLineValue(/^STATUS\s+PERKAWINAN\b/) || getMatch(/\b(BELUM KAWIN|KAWIN|CERAI HIDUP|CERAI MATI)\b/),
+    occupation: getLineValue(/^PEKERJAAN\b/) || findValueLine(/(PEKERJAAN|KERJA|PEGAWAI|WIRASWASTA|SWASTA|PELAJAR|MAHASISWA)/) || valueLines.find(function (line) {
+      return /\b(PEGAWAI|WIRASWASTA|PELAJAR|MAHASISWA|SWASTA)\b/.test(line);
+    }) || "",
+    nationality: getLineValue(/^KEWARGANEGARAAN\b/) || findValueLine(/(KEWARGANEGARAAN|NEGARAAN|EGARAAN)/) || getMatch(/\b(WNI|WNA)\b/),
+    issueDate: getLineValue(/^BERLAKU\s+HINGGA\b/) || issueDate || valueLines.find(function (line) {
+      return line === "SEUMUR HIDUP";
+    }) || "",
+    rawText: text.trim(),
+  };
+}
+
+function safeUnlink(filePath) {
+  try {
+    if (filePath && fs.existsSync(filePath)) {
+      fs.unlinkSync(filePath);
+    }
+  } catch (error) {
+    console.error("Gagal menghapus file sementara:", error.message);
+  }
 }
 
 router.post(
   "/",
   upload.single("image"),
-  async function (request, response, next) {
+  async function (request, response) {
+    let worker;
+    let imagePath;
+    let tempPath;
+
     try {
-      const worker = await createWorker();
-      await worker.load();
-      await worker.loadLanguage("ind");
-      await worker.initialize("ind");
+      if (!request.file) {
+        return response.status(400).json({ message: "File gambar KTP wajib diupload." });
+      }
+
+      worker = await createWorker("ind");
       await worker.setParameters({
-        tessedit_char_whitelist: "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-, ",
+        tessedit_char_whitelist: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-,./: ",
         preserve_interword_spaces: "1",
         user_defined_dpi: "600",
       });
 
-      const imagePath = request.file.path;
-      const tempPath = "uploads/" + path.basename(imagePath) + ".jpeg";
+      imagePath = request.file.path;
+      tempPath = path.join("uploads", path.basename(imagePath) + ".jpeg");
 
-      // Ensure uploads directory exists
-      if (!fs.existsSync("uploads")) {
-        fs.mkdirSync("uploads");
+      await sharp(imagePath)
+        .rotate()
+        .resize(1200, 755, { fit: "fill" })
+        .extract({ left: 266, top: 5, width: 569, height: 647 })
+        .grayscale()
+        .threshold(102)
+        .jpeg({ quality: 100 })
+        .toFile(tempPath);
+
+      const {
+        data: { text: rawTextExtracted },
+      } = await worker.recognize(tempPath);
+
+      console.log(rawTextExtracted);
+
+      response.json(parseKTPData(rawTextExtracted));
+    } catch (error) {
+      console.error("Gagal membaca KTP:", error);
+
+      if (!response.headersSent) {
+        response.status(500).json({
+          message: "Gagal membaca KTP. Pastikan file yang diupload adalah gambar KTP yang jelas.",
+          error: error.message,
+        });
+      }
+    } finally {
+      if (worker) {
+        try {
+          await worker.terminate();
+        } catch (error) {
+          console.error("Gagal menghentikan worker OCR:", error.message);
+        }
       }
 
-      await gm(imagePath)
-        .density(600, 600) // Increase DPI
-        .resizeExact(1200, 755) // Resize with ratio
-        .quality(100)
-        .crop(569, 647, 266, 5) // Crop to trim only text part
-        .autoOrient()
-        .quality(100)
-        .colorspace("GRAY") // Make picture grayscale
-        .threshold("40", "Threshold-White") // Make picture black&white
-        .quality(100)
-        .write(tempPath, async function (err) {
-          if (err) console.log(err);
-
-          const {
-            data: { text: rawTextExtracted },
-          } = await worker.recognize(tempPath);
-
-          console.log(rawTextExtracted);
-
-          // Cleanup temporary files
-          fs.unlinkSync(imagePath);
-          fs.unlinkSync(tempPath);
-
-          await worker.terminate();
-
-          response.send(parseKTPData(rawTextExtracted));
-        });
-    } catch (error) {
-      next(error);
+      [imagePath, tempPath].forEach(safeUnlink);
     }
   }
 );

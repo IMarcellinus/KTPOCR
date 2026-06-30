@@ -1,13 +1,74 @@
-<html>
+<!DOCTYPE html>
+<html lang="id">
 
 <head>
-  <title>Express</title>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>OCR KTP</title>
   <link rel="stylesheet" href="/stylesheets/style.css">
 </head>
 
 <body>
-  <h1>Express</h1>
-  <p>Welcome to Express</p>
+  <main class="page">
+    <section class="upload-panel">
+      <div>
+        <p class="eyebrow">OCR KTP</p>
+        <h1>Upload gambar KTP</h1>
+        <p class="description">Pilih foto KTP yang jelas, lalu kirim untuk membaca data dengan OCR.</p>
+      </div>
+
+      <form class="upload-form" action="/read-ktp" method="post" enctype="multipart/form-data">
+        <label class="file-field" for="image">
+          <span>File gambar KTP</span>
+          <input id="image" name="image" type="file" accept="image/*" required>
+        </label>
+
+        <button type="submit">Baca KTP</button>
+      </form>
+
+      <section class="result-panel" aria-live="polite">
+        <h2>Hasil OCR</h2>
+        <pre id="result">Belum ada data.</pre>
+      </section>
+    </section>
+  </main>
+
+  <script>
+    const form = document.querySelector(".upload-form");
+    const result = document.querySelector("#result");
+    const submitButton = form.querySelector("button");
+
+    form.addEventListener("submit", async function (event) {
+      event.preventDefault();
+
+      const formData = new FormData(form);
+      result.textContent = "Membaca gambar KTP...";
+      submitButton.disabled = true;
+      submitButton.textContent = "Memproses...";
+
+      try {
+        const response = await fetch("/read-ktp", {
+          method: "POST",
+          body: formData,
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(data.message || "Gagal membaca KTP.");
+        }
+
+        result.textContent = JSON.stringify(data, null, 2);
+      } catch (error) {
+        result.textContent = JSON.stringify({
+          error: error.message,
+        }, null, 2);
+      } finally {
+        submitButton.disabled = false;
+        submitButton.textContent = "Baca KTP";
+      }
+    });
+  </script>
 </body>
 
 </html>

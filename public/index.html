@@ -28,11 +28,6 @@
 
       <section class="result-panel" aria-live="polite">
         <h2>Hasil OCR</h2>
-        <div class="face-preview" id="facePreview" hidden>
-          <span>Foto wajah KTP</span>
-          <img id="faceImage" alt="Foto wajah dari KTP">
-        </div>
-
         <div class="manual-crop" id="manualCrop" hidden>
           <h3>Potong manual wajah</h3>
           <div class="crop-stage">
@@ -77,8 +72,6 @@
     const form = document.querySelector(".upload-form");
     const result = document.querySelector("#result");
     const submitButton = form.querySelector("button");
-    const facePreview = document.querySelector("#facePreview");
-    const faceImage = document.querySelector("#faceImage");
     const imageInput = document.querySelector("#image");
     const manualCrop = document.querySelector("#manualCrop");
     const ktpPreview = document.querySelector("#ktpPreview");
@@ -162,6 +155,13 @@
       const scaleX = ktpPreview.naturalWidth / baseSize.width;
       const scaleY = ktpPreview.naturalHeight / baseSize.height;
 
+      if (!ktpPreview.complete || !ktpPreview.naturalWidth || !ktpPreview.naturalHeight) {
+        result.textContent = JSON.stringify({
+          error: "Preview KTP belum siap untuk dipotong.",
+        }, null, 2);
+        return false;
+      }
+
       canvas.width = 320;
       canvas.height = 420;
       context.drawImage(
@@ -179,6 +179,7 @@
       manualFaceDataUrl = canvas.toDataURL("image/jpeg", 0.92);
       manualFaceImage.src = manualFaceDataUrl;
       manualFace.hidden = false;
+      return true;
     }
 
     async function saveManualFaceImage() {
@@ -200,6 +201,7 @@
           },
           body: JSON.stringify({
             imageData: manualFaceDataUrl,
+            saveToPublicFaces: true,
           }),
         });
         const data = await response.json();
@@ -233,9 +235,7 @@
 
       const formData = new FormData(form);
       result.textContent = "Membaca gambar KTP...";
-      facePreview.hidden = true;
       resetManualCrop();
-      faceImage.removeAttribute("src");
       submitButton.disabled = true;
       submitButton.textContent = "Memproses...";
 
@@ -253,9 +253,7 @@
 
         result.textContent = JSON.stringify(data, null, 2);
 
-        if (data.faceImage) {
-          faceImage.src = data.faceImage;
-          facePreview.hidden = false;
+        if (data.faceBox) {
           showManualCrop(data.faceBox);
         }
       } catch (error) {

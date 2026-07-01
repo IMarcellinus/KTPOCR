@@ -9,6 +9,7 @@ const fs = require("fs");
 
 const faceOutputDir = path.join(__dirname, "..", "public", "faces");
 
+// Fungsi utama untuk mengambil data KTP dari hasil OCR teks.
 function parseKTPData(text) {
   const lines = text
     .toUpperCase()
@@ -150,6 +151,7 @@ function parseKTPData(text) {
   };
 }
 
+// Membersihkan file sementara setelah proses OCR selesai.
 function safeUnlink(filePath) {
   try {
     if (filePath && fs.existsSync(filePath)) {
@@ -170,32 +172,16 @@ function createSafeFileName(prefix) {
   return prefix + "-" + Date.now() + "-" + Math.round(Math.random() * 1e9) + ".jpeg";
 }
 
-async function cropKtpFace(imagePath, fileName) {
-  ensureDirectory(faceOutputDir);
-
-  const faceBox = {
+function getDefaultFaceBox() {
+  return {
     left: 870,
     top: 150,
     width: 240,
     height: 330,
   };
-  const faceFileName = fileName + "-face.jpeg";
-  const facePath = path.join(faceOutputDir, faceFileName);
-
-  await sharp(imagePath)
-    .rotate()
-    .resize(1200, 755, { fit: "fill" })
-    .extract(faceBox)
-    .jpeg({ quality: 92 })
-    .toFile(facePath);
-
-  return {
-    faceDetected: true,
-    faceImage: "/faces/" + faceFileName,
-    faceBox,
-  };
 }
 
+// Endpoint untuk menerima upload gambar KTP, melakukan OCR, lalu mengembalikan data yang diekstrak.
 router.post(
   "/",
   upload.single("image"),
@@ -205,7 +191,6 @@ router.post(
     let tempPath;
     let faceData = {
       faceDetected: false,
-      faceImage: "",
       faceBox: null,
     };
 
@@ -223,7 +208,10 @@ router.post(
 
       imagePath = request.file.path;
       tempPath = path.join("uploads", path.basename(imagePath) + ".jpeg");
-      faceData = await cropKtpFace(imagePath, path.basename(imagePath));
+      faceData = {
+        faceDetected: true,
+        faceBox: getDefaultFaceBox(),
+      };
 
       await sharp(imagePath)
         .rotate()
@@ -267,9 +255,17 @@ router.post(
   }
 );
 
+// Endpoint untuk menyimpan hasil potongan wajah manual ke folder public/faces.
 router.post("/save-face", function (request, response) {
   try {
     const imageData = request.body.imageData;
+    const saveToPublicFaces = request.body.saveToPublicFaces === true;
+
+    if (!saveToPublicFaces) {
+      return response.status(400).json({
+        message: "Simpan wajah hanya boleh melalui tombol Simpan ke Public/Faces.",
+      });
+    }
 
     if (!imageData || !imageData.startsWith("data:image/jpeg;base64,")) {
       return response.status(400).json({
